@@ -1,0 +1,54 @@
+options { STATIC=false; UNICODE_INPUT=true; }
+PARSER_BEGIN(Config)
+import java.math.BigInteger;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+public class Config {
+    private final Map<String, Object> constants = new LinkedHashMap<>();
+
+    private void store(Map<String, Object> target, Token key, Object value) throws ParseException {
+        if (target.containsKey(key.image)) {
+            throw problem(key, "Повтор имени: ");
+        }
+        target.put(key.image, value);
+    }
+
+    private Object lookup(Token key) throws ParseException {
+        if (!constants.containsKey(key.image)) {
+            throw problem(key, "Неизвестная константа: ");
+        }
+        return constants.get(key.image);
+    }
+
+    private ParseException problem(Token key, String text) {
+        return new ParseException(key.beginLine + ":" + key.beginColumn + ": " + text + key.image);
+    }
+}
+PARSER_END(Config)
+SKIP : { " " | "\t" | "\r" | "\n" }
+MORE : { "{{!--" : COMMENT }
+<COMMENT> MORE : { < ~[] > }
+<COMMENT> SKIP : { "--}}" : DEFAULT }
+TOKEN : {
+    < NAME: ["_","a"-"z","A"-"Z"] (["_","a"-"z","A"-"Z","0"-"9"])* >
+  | < NUMBER: (["+","-"])? ("0" | ["1"-"9"] (["0"-"9"])*) >
+  | < STRING: "@\"" (~["\"","\r","\n"])* "\"" >
+}
+Object document() : { Object root; }
+{ (entry(constants))* root=value() <EOF> { return root; } }
+
+void entry(Map<String, Object> target) : { Token key; Object item; }
+{ key=<NAME> ":" item=value() { store(target, key, item); } }
+
+/** Возвращает число, строку, значение константы или словарь. */
+Object value() : { Token t; Object result; }
+{
+      t=<NUMBER> { return new BigInteger(t.image); }
+    | t=<STRING> { return t.image.substring(2, t.image.length() - 1); }
+    | ".{" t=<NAME> "}." { return lookup(t); }
+    | result=dictionary() { return result; }
+}
+
+Map<String, Object> dictionary() : { Map<String, Object> fields = new LinkedHashMap<String, Object>(); }
+{ "$[" [entry(fields) ("," entry(fields))*] "]" { return fields; } }
